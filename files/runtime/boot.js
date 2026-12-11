@@ -33,6 +33,39 @@
     };
   }
 
+  async function cargarClientesApi() {
+    const res = await fetch('/api/clientes');
+    if (!res.ok) return;
+    const body = await res.json();
+    if (!body || body.status !== 'ok' || !Array.isArray(body.clientes) || !body.clientes.length) return;
+    const clientes = [];
+    const carteras = [];
+    for (const c of body.clientes) {
+      const id = String(c.id);
+      clientes.push({
+        cliente_id: id,
+        nombre: c.nombre,
+        tipo: c.tipo,
+        perfil: c.perfil,
+        asesor: c.asesor,
+        cliente_desde: c.cliente_desde,
+      });
+      for (const ca of c.carteras || []) {
+        carteras.push({
+          cliente_id: id,
+          portafolio: ca.nombre,
+          moneda: ca.moneda,
+          monto: ca.monto,
+          inicio: ca.inicio,
+          rent_12m: ca.rent_12m,
+        });
+      }
+    }
+    dash.setSource('clientes', clientes);
+    dash.setSource('carteras', carteras);
+  }
+
   cargar('/datasets/precios.csv', 'precios').catch(fallar('precios'));
   cargar('/datasets/precios_clp.csv', 'precios_clp').catch(fallar('precios_clp'));
+  cargarClientesApi().catch(() => {});
 })();

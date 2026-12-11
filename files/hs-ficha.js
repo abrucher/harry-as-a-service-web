@@ -20,6 +20,52 @@ const FC_ICO = {
   alerta: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
 };
 const fcRows = (id) => { const r = dash.data(id); return r.status === 'ok' && Array.isArray(r.data) ? r.data : null; };
+const fcHarryCache = new Map();
+
+function fcParrafoEl(txt) {
+  const p = fcEl('p');
+  const s = String(txt || '');
+  const re = /\*\*([^*]+)\*\*/g;
+  let ult = 0, m;
+  while ((m = re.exec(s))) {
+    if (m.index > ult) p.append(document.createTextNode(s.slice(ult, m.index)));
+    p.append(fcEl('strong', null, m[1]));
+    ult = re.lastIndex;
+  }
+  if (ult < s.length) p.append(document.createTextNode(s.slice(ult)));
+  return p;
+}
+
+function fcConsultarHarry(id, nombre) {
+  const clave = String(id);
+  fcHarryCache.set(clave, { estado: 'cargando' });
+  const mensaje = `el cliente ${nombre} como esta su rentabilidad y riesgo con respecto a sus pares, sin mencionar a los otros clientes`;
+  const url = window.HARRY_CHAT_URL || '/api/chat';
+  fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ mensaje, historial: [] }),
+  })
+    .then((r) => r.json().then((body) => ({ ok: r.ok, body })).catch(() => ({ ok: false, body: null })))
+    .then(({ ok, body }) => {
+      const textoApi = body && Array.isArray(body.texto)
+        ? body.texto.map((p) => String(p || '').trim()).filter(Boolean)
+        : [];
+      const resp = body && typeof body.respuesta === 'string' ? body.respuesta.trim() : '';
+      if (!ok || !body || body.status !== 'ok' || (!textoApi.length && !resp)) {
+        fcHarryCache.set(clave, { estado: 'error', mensaje: (body && body.message) || 'No se pudo consultar a Harry.' });
+      } else {
+        const texto = textoApi.length ? textoApi : resp.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+        fcHarryCache.set(clave, { estado: 'ok', texto });
+      }
+    })
+    .catch(() => {
+      fcHarryCache.set(clave, { estado: 'error', mensaje: 'No se pudo consultar a Harry.' });
+    })
+    .then(() => {
+      if (String(FC.clienteSel) === clave) dash.draw('cli-ficha');
+    });
+}
 
 function fcCard(titulo, nota, cls) {
   const c = fcEl('section', 'hs-card hs-pf-card' + (cls ? ' ' + cls : ''));
@@ -86,18 +132,23 @@ dash.draw('cli-ficha', (el) => {
   ]));
 
   const grid = fcEl('div', 'hs-pf-grid');
-  // lo que Harry ve
-  const hv = fcCard('Lo que Harry ve', hall.length ? 'Hallazgos de este cliente, del más urgente al menos.' : null, 'hs-fc-harry');
-  if (!hall.length) hv.appendChild(fcEl('p', 'hs-note', 'Sin hallazgos: sus portafolios calzan con su perfil y no hay acciones pendientes.'));
-  else {
-    const ul = fcEl('ul', 'hs-fc-hall');
-    for (const h of hall) {
-      const li = fcEl('li', 'is-p' + h.prio);
-      const t = fcEl('div'); t.append(fcEl('b', null, h.txt), fcEl('span', null, h.acc));
-      li.append(fcEl('span', 'hs-fc-prio', h.prio >= 3 ? 'Urgente' : h.prio === 2 ? 'Alerta' : 'Oportunidad'), t);
-      ul.appendChild(li);
-    }
-    hv.appendChild(ul);
+  // lo que Harry ve (respuesta del chat comparando rentabilidad y riesgo con sus pares)
+  const hv = fcCard('Lo que Harry ve', 'Rentabilidad y riesgo frente a sus pares.', 'hs-fc-harry');
+  let vistaHarry = fcHarryCache.get(f.id);
+  if (!vistaHarry) {
+    fcConsultarHarry(f.id, c.nombre);
+    vistaHarry = fcHarryCache.get(f.id);
+  }
+  if (vistaHarry.estado === 'cargando') {
+    hv.appendChild(fcEl('p', 'hs-note', 'Consultando a Harry…'));
+  } else if (vistaHarry.estado === 'error') {
+    hv.appendChild(fcEl('p', 'hs-note', vistaHarry.mensaje));
+    const reintentar = fcEl('button', 'hs-btn hs-small', 'Reintentar');
+    reintentar.type = 'button';
+    reintentar.onclick = () => { fcConsultarHarry(f.id, c.nombre); dash.draw('cli-ficha'); };
+    hv.appendChild(reintentar);
+  } else {
+    for (const parrafo of vistaHarry.texto || []) hv.appendChild(fcParrafoEl(parrafo));
   }
   grid.appendChild(hv);
   // composición total por clase y moneda

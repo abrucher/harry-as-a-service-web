@@ -88,7 +88,35 @@ dash.calc('cli_invertido', {
   },
 });
 
-function czVer(id) { CZ.clienteSel = id; if (CZ.ir) CZ.ir('cliente'); }
+function czVer(id) {
+  CZ.clienteSel = id;
+  if (CZ.ir) CZ.ir('cliente');
+  if (!id) return;
+  fetch(`/api/clientes/${encodeURIComponent(String(id))}`)
+    .then((r) => (r.ok ? r.json() : null))
+    .then((body) => {
+      if (!body || body.status !== 'ok' || !body.cliente) return;
+      const cid = String(body.cliente.id);
+      const nuevas = [];
+      for (const ca of body.cliente.carteras || []) {
+        for (const p of ca.posiciones || []) {
+          nuevas.push({
+            cliente_id: cid,
+            portafolio: ca.nombre,
+            instrumento: p.ticker,
+            clase: p.clase,
+            peso: p.peso,
+            monto: p.monto,
+            mes: p.mes,
+            cantidad: p.cantidad,
+          });
+        }
+      }
+      const prev = (czRows('posiciones') || []).filter((p) => String(p.cliente_id) !== cid);
+      dash.setSource('posiciones', prev.concat(nuevas));
+    })
+    .catch(() => {});
+}
 CZ.verCliente = czVer;
 
 // ---------- lista de clientes ----------

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { cuerpoChat, reenviarChat } from './files/api/chat.mjs';
+import { reenviarClientes } from './files/api/clientes.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const filesDir = path.join(root, 'files');
@@ -104,6 +105,25 @@ const server = http.createServer((req, res) => {
   }
   if (req.method === 'POST' && url.pathname === '/api/chat') {
     proxyChat(req, res);
+    return;
+  }
+  if (req.method === 'GET' && url.pathname === '/api/clientes') {
+    reenviarClientes(null).then(({ status, body }) => {
+      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(body));
+    });
+    return;
+  }
+  if (req.method === 'GET' && url.pathname.startsWith('/api/clientes/')) {
+    const id = decodeURIComponent(url.pathname.slice('/api/clientes/'.length));
+    if (!id || id.includes('/')) {
+      res.writeHead(404).end('No encontrado');
+      return;
+    }
+    reenviarClientes(id).then(({ status, body }) => {
+      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(body));
+    });
     return;
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') {

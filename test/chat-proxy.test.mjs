@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import test from 'node:test';
 
 import handler, { cuerpoChat, reenviarChat } from '../files/api/chat.mjs';
+import { reenviarClientes } from '../files/api/clientes.mjs';
 
 test('cuerpoChat reenvía solo mensaje e historial', () => {
   const leido = cuerpoChat({ mensaje: 'hola', historial: [{ rol: 'usuario', texto: 'antes' }], extra: true });
@@ -75,6 +76,38 @@ test('reenviarChat manda la clave y devuelve la respuesta', async () => {
   } finally {
     delete process.env.HARRY_API_KEY;
     delete process.env.HARRY_CHAT_URL;
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('reenviarClientes manda x-api-key para lista y detalle', async () => {
+  const rutas = [];
+  const server = http.createServer((req, res) => {
+    assert.equal(req.method, 'GET');
+    assert.equal(req.headers['x-api-key'], 'clave-de-prueba');
+    rutas.push(req.url);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    if (req.url === '/clientes') {
+      res.end(JSON.stringify({ status: 'ok', clientes: [{ id: 'c1', nombre: 'Familia Correa', carteras: [] }] }));
+    } else {
+      res.end(JSON.stringify({ status: 'ok', cliente: { id: 'c1', nombre: 'Familia Correa', carteras: [] } }));
+    }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  process.env.HARRY_API_KEY = 'clave-de-prueba';
+  process.env.HARRY_API_URL = `http://127.0.0.1:${port}`;
+  try {
+    const lista = await reenviarClientes(null);
+    assert.equal(lista.status, 200);
+    assert.equal(lista.body.clientes[0].id, 'c1');
+    const detalle = await reenviarClientes('c1');
+    assert.equal(detalle.status, 200);
+    assert.equal(detalle.body.cliente.id, 'c1');
+    assert.deepEqual(rutas, ['/clientes', '/clientes/c1']);
+  } finally {
+    delete process.env.HARRY_API_KEY;
+    delete process.env.HARRY_API_URL;
     await new Promise((resolve) => server.close(resolve));
   }
 });
