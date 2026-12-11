@@ -172,6 +172,8 @@
 
     <div class="hs-resumen" id="cli-resumen" data-draw="cli-resumen" data-source="clientes carteras posiciones" aria-label="Resumen de la base de clientes"></div>
 
+    <p class="hs-note" id="cli-aviso" role="status" hidden></p>
+
     <div class="hs-card hs-cli-card" id="lista-clientes">
       <div class="hs-card-head">
         <div><h3>Base de clientes</h3><p class="hs-note">Perfil, portafolios, AUM, rentabilidad y alertas de cada cliente.</p></div>
@@ -194,9 +196,9 @@
       </div>
       <div class="hs-chat-log" data-draw="ag-chat" data-source="clientes carteras posiciones acciones" aria-live="polite"></div>
       <form class="hs-composer" id="ag-chat-form">
-        <textarea class="hs-composer-in" id="ag-chat-q" rows="2" maxlength="300" placeholder="Pídele algo a Harry Clientes…" aria-label="Tu pregunta"></textarea>
+        <textarea class="hs-composer-in" id="ag-chat-q" rows="2" maxlength="2000" placeholder="Pídele algo a Harry Clientes…" aria-label="Tu pregunta"></textarea>
         <div class="hs-composer-bar">
-          <span class="hs-note">Analiza solo los datos de tu base de clientes.</span>
+          <span class="hs-note">Responde con los clientes guardados en Harry.</span>
           <span class="hs-spacer"></span>
           <button class="hs-send" type="submit" aria-label="Enviar pregunta"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5"/><path d="M5.5 11.5 12 5l6.5 6.5"/></svg></button>
         </div>
@@ -819,7 +821,7 @@
 <script src="/runtime/dash.js"></script>
 <script src="/runtime/demo.js"></script>
 <script src="/runtime/store.js"></script>
-<script>window.HARRY_MOTO_URL = '/moto_harry';</script>
+<script>window.HARRY_MOTO_URL = '/moto_harry'; window.HARRY_CHAT_URL = '/api/chat';</script>
 <script src="motor.js"></script>
 <script src="hs-config.js"></script>
 <script src="hs-acciones.js"></script>

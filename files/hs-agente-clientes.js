@@ -1,4 +1,4 @@
-// ---------- agente de clientes: chat con reglas que encuentra hallazgos y oportunidades en la cartera de clientes (sin IA) ----------
+// ---------- agente de clientes: el chat pregunta a POST /chat de harry-as-a-service ----------
 const AG = window.HS;
 AG.agChat = AG.agChat || [];
 AG.agSel = AG.agSel ?? null;
@@ -378,7 +378,7 @@ function agResponder(q) {
   if (quiere(/segment|por tipo|empresas|personas|family|fundacion/)) return agSegmentos(base, false);
   if (quiere(/antig|nuevo|reciente|cliente desde|desde cuando/)) return agAntiguedad(base);
   if (quiere(/crecer|aporte|potencial|upsell|chico|pequen|menor patrimonio/)) return agPotencial(base);
-  if (quiere(/ranking|mayor|grande|patrimonio|aum|monto|top|principal|cuanto|cuantos|total/)) return agRanking(base);
+  if (quiere(/ranking|mayor|grande|patrimonio|aum|monto|top|principal|cuanto|cuantos|total|dinero|plata/)) return agRanking(base);
 
   // lo que no es de clientes lo responde el analista de mercado
   if (AG.responder) {
@@ -390,22 +390,73 @@ function agResponder(q) {
 AG.agResponder = agResponder;
 
 // ---------- interfaz ----------
+function agChatUrl() {
+  return window.HARRY_CHAT_URL || '/api/chat';
+}
+function agHistorialPrevio() {
+  const turnos = [];
+  for (const msg of AG.agChat) {
+    if (msg.rol === 'yo' && msg.texto) turnos.push({ rol: 'usuario', texto: String(msg.texto).slice(0, 2000) });
+    else if (msg.rol === 'harry' && msg.ok) {
+      const texto = (msg.texto || []).join('\n\n').trim().slice(0, 2000);
+      if (texto) turnos.push({ rol: 'asistente', texto });
+    }
+  }
+  if (turnos.length && turnos[turnos.length - 1].rol === 'usuario') turnos.pop();
+  return turnos.slice(-20);
+}
 function agPreguntar(q) {
-  const t = String(q || '').trim().slice(0, 300);
-  if (!t || AG.agPensando) return;
+  const t = String(q || '').trim().slice(0, 2000);
+  if (!t || AG.agPensando) return false;
   AG.agChat.push({ rol: 'yo', texto: t });
   AG.agPensando = true; AG.agScroll = true;
+  const gen = (AG.agGen = (AG.agGen || 0) + 1);
   dash.draw('ag-chat');
-  setTimeout(() => {
-    let r;
-    try { r = agResponder(t); } catch (e) { r = { texto: ['No pude calcular esa respuesta. Prueba con otra forma de preguntar.'] }; }
-    const visual = !!(r.grafico || r.matriz || (r.tabla && r.tabla.rows.length));
-    const piezas = [r.grafico ? 'gráfico' : null, r.matriz ? 'matriz' : null, r.tabla && r.tabla.rows.length ? 'tabla' : null].filter(Boolean);
-    const pasos = (r.pasos || []).concat(piezas.length ? [`Armé ${piezas.join(', ')}`] : []);
-    AG.agChat.push({ rol: 'harry', pregunta: t, visual, ...r, pasos });
-    AG.agPensando = false; AG.agScroll = true;
-    dash.draw('ag-chat');
-  }, 550);
+  // toda pregunta va a la API; las reglas locales (agResponder) ya no se usan aquí
+  const historial = agHistorialPrevio();
+  fetch(agChatUrl(), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ mensaje: t, historial }),
+  }).then((r) => r.json().then((body) => ({ ok: r.ok, body })).catch(() => ({ ok: false, body: null })))
+    .then(({ ok, body }) => {
+      if (gen !== AG.agGen) return;
+      const respuesta = body && typeof body.respuesta === 'string' ? body.respuesta.trim() : '';
+      const textoApi = body && Array.isArray(body.texto)
+        ? body.texto.map((p) => String(p || '').trim()).filter(Boolean)
+        : [];
+      if (!ok || !body || body.status !== 'ok' || (!respuesta && !textoApi.length)) {
+        AG.agChat.push({ rol: 'harry', pregunta: t, texto: [(body && body.message) || 'No pude contactar el chat de Harry.'], ok: false });
+      } else {
+        const texto = textoApi.length ? textoApi : respuesta.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+        const grafico = body.grafico && typeof body.grafico === 'object' ? body.grafico : null;
+        const tabla = body.tabla && Array.isArray(body.tabla.cols) && Array.isArray(body.tabla.rows) && body.tabla.rows.length ? body.tabla : null;
+        const acciones = Array.isArray(body.acciones) ? body.acciones.filter((a) => a && a.label) : null;
+        const pasos = Array.isArray(body.pasos) ? body.pasos.map((p) => String(p || '').trim()).filter(Boolean) : null;
+        const visual = !!(grafico || tabla);
+        AG.agChat.push({
+          rol: 'harry',
+          pregunta: t,
+          visual,
+          texto: texto.length ? texto : [respuesta],
+          pasos,
+          grafico,
+          tabla,
+          acciones,
+          ok: true,
+        });
+      }
+    })
+    .catch(() => {
+      if (gen !== AG.agGen) return;
+      AG.agChat.push({ rol: 'harry', pregunta: t, texto: ['No pude contactar el chat de Harry.'], ok: false });
+    })
+    .then(() => {
+      if (gen !== AG.agGen) return;
+      AG.agPensando = false; AG.agScroll = true;
+      dash.draw('ag-chat');
+    });
+  return true;
 }
 AG.agPreguntar = agPreguntar;
 
@@ -413,15 +464,29 @@ document.querySelectorAll('#ag-chat-form').forEach((f) => f.addEventListener('su
   ev.preventDefault();
   const inp = f.querySelector('#ag-chat-q');
   if (!inp) return;
-  agPreguntar(inp.value);
-  inp.value = '';
+  if (agPreguntar(inp.value)) inp.value = '';
 }));
 document.querySelectorAll('#ag-chat-q').forEach((inp) => inp.addEventListener('keydown', (ev) => {
   if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return;
   ev.preventDefault();
   if (inp.form) inp.form.requestSubmit();
 }));
-document.querySelectorAll('#ag-chat-limpiar').forEach((b) => b.addEventListener('click', () => { AG.agChat = []; dash.draw('ag-chat'); const q = document.querySelector('#ag-chat-q'); if (q) q.focus(); }));
+document.querySelectorAll('#ag-chat-limpiar').forEach((b) => b.addEventListener('click', () => { AG.agChat = []; AG.agPensando = false; AG.agGen = (AG.agGen || 0) + 1; dash.draw('ag-chat'); const q = document.querySelector('#ag-chat-q'); if (q) q.focus(); }));
+
+// párrafo con soporte seguro para **negritas** (sin innerHTML)
+function agParrafoEl(txt) {
+  const p = agEl('p');
+  const s = String(txt || '');
+  const re = /\*\*([^*]+)\*\*/g;
+  let ult = 0, m;
+  while ((m = re.exec(s))) {
+    if (m.index > ult) p.append(document.createTextNode(s.slice(ult, m.index)));
+    p.append(agEl('strong', null, m[1]));
+    ult = re.lastIndex;
+  }
+  if (ult < s.length) p.append(document.createTextNode(s.slice(ult)));
+  return p;
+}
 
 // tabla: textos a la izquierda, números a la derecha
 function agTablaEl(t) {
@@ -539,7 +604,7 @@ dash.draw('ag-chat', (el) => {
     const b = agEl('div', 'hs-msg is-harry');
     b.appendChild(agCabeza());
     if (msg.pasos && msg.pasos.length) { const ul = agEl('ul', 'hs-mz-pasos'); for (const p of msg.pasos) ul.appendChild(agEl('li', null, p)); b.appendChild(ul); }
-    for (const p of msg.texto || []) b.appendChild(agEl('p', null, p));
+    for (const p of msg.texto || []) b.appendChild(agParrafoEl(p));
     if (msg.visual) b.appendChild(agResultado(msg, pend));
     if (msg.acciones && msg.acciones.length) {
       const fila = agEl('div', 'hs-mz-acc');
@@ -553,7 +618,7 @@ dash.draw('ag-chat', (el) => {
   if (AG.agPensando) {
     const b = agEl('div', 'hs-msg is-harry is-pensando');
     b.appendChild(agCabeza());
-    const p = agEl('p', 'hs-mz-think'); p.append('Analizando tu base de clientes', agEl('span', 'hs-dots')); b.appendChild(p);
+    const p = agEl('p', 'hs-mz-think'); p.append('Consultando a Harry', agEl('span', 'hs-dots')); b.appendChild(p);
     el.appendChild(b);
   }
   if (el.offsetParent) pend.forEach((f) => { try { f(); } catch (e) { console.error('ag-chat', e); } });

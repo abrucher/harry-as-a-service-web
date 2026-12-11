@@ -2,6 +2,6 @@
   "name": "harry-as-a-service-web",
   "private": true,
   "scripts": {
-    "start": "node server.mjs"
+    "start": "node --env-file-if-exists=.env server.mjs"
   }
 }

@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { cuerpoChat, reenviarChat } from './files/api/chat.mjs';
+
 const root = path.dirname(fileURLToPath(import.meta.url));
 const filesDir = path.join(root, 'files');
 const port = Number(process.env.PORT) || 4173;
@@ -70,10 +72,38 @@ function proxyMotor(req, res) {
   });
 }
 
+function proxyChat(req, res) {
+  const chunks = [];
+  req.on('data', (chunk) => chunks.push(chunk));
+  req.on('end', () => {
+    let entrada;
+    try { entrada = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); }
+    catch {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ status: 'error', message: 'el cuerpo debe ser un objeto JSON' }));
+      return;
+    }
+    const leido = cuerpoChat(entrada);
+    if (leido.error) {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ status: 'error', message: leido.error }));
+      return;
+    }
+    reenviarChat(leido.cuerpo).then(({ status, body }) => {
+      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(body));
+    });
+  });
+}
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url || '/', 'http://localhost');
   if (req.method === 'POST' && url.pathname === '/moto_harry') {
     proxyMotor(req, res);
+    return;
+  }
+  if (req.method === 'POST' && url.pathname === '/api/chat') {
+    proxyChat(req, res);
     return;
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') {

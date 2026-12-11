@@ -13,13 +13,28 @@ function nvCerrarGuardar() {
 }
 NV.cerrarGuardar = nvCerrarGuardar;
 
+// la ficha de cliente lleva su id en el hash (#cliente/3) para que el link abra ese cliente; el resto solo lleva la vista
+const nvRuta = (v) => (v === 'cliente' ? 'cliente/' + encodeURIComponent(NV.clienteSel) : v);
+// '#cliente/3' -> { vista: 'cliente', id: '3' }; '#cliente' o '#cliente/' -> id null
+function nvLeerHash(h) {
+  const m = /^cliente(?:\/(.*))?$/.exec(String(h || ''));
+  if (!m) return { vista: String(h || '') };
+  let id = m[1] || null;
+  if (id) { try { id = decodeURIComponent(id); } catch { /* id tal cual */ } }
+  return { vista: 'cliente', id };
+}
+
 function nvIr(v, opts = {}) {
   if (!NV_VISTAS.includes(v)) v = 'inicio';
+  if (v === 'cliente' && NV.clienteSel == null) v = 'clientes';
   NV.vista = v;
+  const ruta = nvRuta(v);
   // cada sección queda en el historial: atrás y adelante del navegador funcionan y el link se puede compartir
-  if (opts.hist !== false && location.hash !== '#' + v) {
-    try { history[opts.reemplazar ? 'replaceState' : 'pushState']({ vista: v }, '', '#' + v); } catch { /* sin historial */ }
+  if (opts.hist !== false && location.hash !== '#' + ruta) {
+    try { history[opts.reemplazar ? 'replaceState' : 'pushState']({ vista: v }, '', '#' + ruta); } catch { /* sin historial */ }
   }
+  // el aviso de "cliente no encontrado" dura hasta la próxima navegación
+  nvAll('#cli-aviso').forEach((p) => { p.hidden = true; });
   nvAll('.hs-vista').forEach((s) => { s.hidden = s.id !== v; });
   nvAll('.hs-menu [data-vista]').forEach((b) => {
     const on = b.dataset.vista === (NV_MENU[v] || v);
@@ -32,7 +47,7 @@ function nvIr(v, opts = {}) {
   } else {
     nvAll('#hs-abrir-guardar').forEach((b) => { b.hidden = true; });
     nvCerrarGuardar();
-    dash.setLink(v);
+    dash.setLink(ruta);
     (NV_DIBUJOS[v] || []).forEach((n) => dash.draw(n));
   }
   if (opts.scroll !== false) nvAll('.hs').forEach((el) => el.scrollIntoView({ block: 'start' }));
@@ -82,22 +97,45 @@ dash.draw('home-n', (el) => {
   el.textContent = String(Array.isArray(g.data) ? g.data.length : 0);
 });
 
-// al abrir se parte en inicio (o en portafolios si el enlace lo trae): una simulación sin terminar no se recupera
-let nvHash = '';
-nvHash = NV.hashInicial || '';
-nvIr(['portafolios', 'clientes', 'mercados', 'campanas'].includes(nvHash) ? nvHash : 'inicio', { scroll: false, reemplazar: true });
+// al abrir se parte en inicio (o en la sección del enlace): una simulación sin terminar no se recupera
+const nvInicial = nvLeerHash(NV.hashInicial || '');
+if (nvInicial.vista === 'cliente' && nvInicial.id != null) {
+  NV.clienteSel = nvInicial.id;
+  nvIr('cliente', { scroll: false, reemplazar: true });
+} else {
+  const v = nvInicial.vista === 'cliente' ? 'clientes' : nvInicial.vista;
+  nvIr(['portafolios', 'clientes', 'mercados', 'campanas'].includes(v) ? v : 'inicio', { scroll: false, reemplazar: true });
+}
+
+// el id del link tiene que existir en la base de clientes; si no, se vuelve a la lista con un aviso
+function nvValidarCliente() {
+  if (NV.vista !== 'cliente' || NV.clienteSel == null) return;
+  const r = dash.data('clientes');
+  if (r.status !== 'ok' || !Array.isArray(r.data)) return; // todavía cargando: se revisa al llegar los datos
+  if (r.data.some((c) => String(c.cliente_id) === String(NV.clienteSel))) return;
+  const buscado = NV.clienteSel;
+  NV.clienteSel = null;
+  nvIr('clientes', { reemplazar: true });
+  const aviso = document.getElementById('cli-aviso');
+  if (aviso) { aviso.textContent = `No encontramos el cliente ${buscado}. Elige uno de la lista.`; aviso.hidden = false; }
+}
+dash.onData(nvValidarCliente);
+nvValidarCliente();
 
 // atrás / adelante: el simulador y la ficha de cliente necesitan su contexto; sin él se vuelve a su sección
 window.addEventListener('popstate', () => {
-  let v = String(location.hash || '').replace(/^#/, '');
+  const h = nvLeerHash(String(location.hash || '').replace(/^#/, ''));
+  let v = h.vista;
   if (/^paso-\d+$/.test(v)) v = 'simulador'; // el simulador marca su paso en el link
-  if (v === 'cliente' && !NV.clienteSel) v = 'clientes';
+  if (v === 'cliente') { if (h.id == null) v = 'clientes'; else NV.clienteSel = h.id; }
   if (v === 'portafolio' && !NV.pfSel) v = 'portafolios';
   if (v === 'custom' && !NV.ed) v = 'portafolios';
   if (v === 'campana' && !NV.cpSel) v = 'campanas';
   if (v === 'campana-nueva' && !NV.cp) v = 'campanas';
   if (v === 'simulador' && !NV.draft) v = 'portafolios';
-  if (v !== NV.vista) nvIr(v, { hist: false });
+  // la ficha se vuelve a dibujar también si cambió el cliente (atrás entre dos clientes)
+  if (v !== NV.vista || v === 'cliente') nvIr(v, { hist: false });
+  nvValidarCliente();
 });
 
 function nvCerrarCuenta() {
